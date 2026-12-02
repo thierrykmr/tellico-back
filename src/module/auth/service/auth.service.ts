@@ -1,4 +1,10 @@
-import { Injectable, HttpCode, UnauthorizedException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  UnauthorizedException,
+  BadRequestException,
+  InternalServerErrorException,
+  Logger,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { UserService } from 'src/module/user/service/user.service';
 import { CreateUserDto } from 'src/module/user/dto/create-user.dto';
@@ -25,23 +31,26 @@ interface TokenPair {
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly jwtService: JwtService,
     private readonly userService: UserService,
     private readonly eventEmitter: EventEmitter2
   ) {}
 
-  // Amélioration de la méthode de hashage
   async hashData(data: string): Promise<string> {
     if (!data || data.trim() === '') {
       throw new BadRequestException('Les données à hasher ne peuvent pas être vides');
     }
-    
-    const saltOrRounds = 12; // Plus sécurisé que 10
+
+    const saltOrRounds = 12;
+    // Catch bcrypt hashing failures and surface a controlled server exception
     try {
       return await bcrypt.hash(data, saltOrRounds);
     } catch (error) {
-      throw new Error('Erreur lors du hashage des données');
+      this.logger.error('Failed to hash sensitive data', error instanceof Error ? error.stack : String(error));
+      throw new InternalServerErrorException('Erreur lors du hashage des données');
     }
   }
 
@@ -94,13 +103,14 @@ export class AuthService {
     return result;
   }
 
-  // Méthode de mise à jour du refresh token e
   async updateRefreshToken(userId: number, refreshToken: string): Promise<void> {
+    // Catch persistence failures when saving the hashed refresh token
     try {
       const hashedRefreshToken = await this.hashData(refreshToken);
-      await this.userService.update(userId, { refreshToken: hashedRefreshToken });
+      await this.userService.updateRefreshToken(userId, hashedRefreshToken);
     } catch (error) {
-      throw new Error('Erreur lors de la mise à jour du refresh token');
+      this.logger.error(`Failed to update refresh token for user ${userId}`, error instanceof Error ? error.stack : String(error));
+      throw new InternalServerErrorException('Erreur lors de la mise à jour du refresh token');
     }
   }
 
@@ -133,13 +143,11 @@ export class AuthService {
       const hashedPassword = await this.hashData(createUserDto.password);
       
       // Création de l'utilisateur
-      console.log("Test entrée création user");
       const newUser = await this.userService.create({
         ...createUserDto,
         password: hashedPassword,
-  
       });
-      console.log("Le nouvel user", newUser);
+      this.logger.log(`New user registered with ID ${newUser.id}`);
 
       // Génération des tokens
       const tokens = await this.generateTokens(
@@ -259,12 +267,13 @@ export class AuthService {
     }
   }
 
-  // Méthode de déconnexion 
   async logout(userId: number): Promise<void> {
+    // Catch persistence failures when revoking the user's refresh token
     try {
-      await this.userService.update(userId, { refreshToken: undefined});
+      await this.userService.updateRefreshToken(userId, null);
     } catch (error) {
-      throw new Error('Erreur lors de la déconnexion');
+      this.logger.error(`Failed to revoke refresh token for user ${userId}`, error instanceof Error ? error.stack : String(error));
+      throw new InternalServerErrorException('Erreur lors de la déconnexion');
     }
   }
 

@@ -2,9 +2,8 @@ import {
   Entity,
   Column,
   OneToMany,
-  JoinColumn,
-
 } from 'typeorm';
+import { Exclude } from 'class-transformer';
 import { BaseEntity } from '../../../common/base.entity';
 import { ProductEntity } from '../../product/entities/product.entity';
 import { CartEntity } from '../../cart/entities/cart.entity';
@@ -15,31 +14,32 @@ import { InvoiceEntity } from 'src/module/invoice/entities/invoice.entity';
 
 
 export enum UserRole {
-ADMIN = 'admin',
-SELLER = 'seller',
-USER = 'user',
+  ADMIN = 'admin',
+  SELLER = 'seller',
+  USER = 'user',
 }
 
-@Entity({name: 'users'})
+@Entity({ name: 'users' })
 export class UserEntity extends BaseEntity {
+  @Column({ type: 'varchar', nullable: false })
+  firstName: string;
 
-@Column({ type: 'varchar', nullable: false })
-firstName: string;
+  @Column({ type: 'varchar', nullable: false })
+  lastName: string;
 
-@Column({ type: 'varchar', nullable: false })
-lastName: string;
+  @Column({ type: 'varchar', unique: true, nullable: false })
+  email: string;
 
-@Column({ type: 'varchar', unique: true, nullable: false })
-email: string;
+  @Exclude()
+  @Column({ type: 'varchar', nullable: true, name: 'refresh_token', unique: true })
+  refreshToken: string | null;
 
-@Column({ nullable: true, name: 'refresh_token', unique: true })
-refreshToken: string;
+  @Column({ type: 'varchar', nullable: true })
+  phone: string;
 
-@Column({ type: 'varchar'})
-phone: string;
-
-@Column({ type: 'varchar'})
-password: string;
+  @Exclude()
+  @Column({ type: 'varchar' })
+  password: string;
 
 @Column({ type: 'enum', enum: UserRole, default: UserRole.USER })
 role: UserRole;

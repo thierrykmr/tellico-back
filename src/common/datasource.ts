@@ -1,38 +1,35 @@
 import { entities } from '../common/entities';
-
 import { DataSource, DataSourceOptions } from 'typeorm';
 
+const isProd =
+  process.env.PROD === 'true' || process.env.NODE_ENV === 'production';
+
 export let dataSourceOptions: DataSourceOptions = {
-//Déclaration des options de connexion TypeORM    
   type: 'mysql',
-  host: process.env.DB_HOST,
-  port: parseInt(process.env.DB_PORT || '3306'),
+  host: process.env.DB_HOST || '127.0.0.1',
+  port: parseInt(process.env.DB_PORT || '3306', 10),
   username: process.env.DB_USERNAME,
   password: process.env.DB_PASSWORD,
   database: process.env.DB_DATABASE,
-  // Options de connexion robustes
-  connectTimeout: 60000, // 60 secondes
-  acquireTimeout: 60000,
-  // Pool de connexions
+  connectTimeout: 60000,
   extra: {
     connectionLimit: 10,
-    acquireTimeout: 60000,
-    timeout: 60000,
-    reconnect: true,
   },
 };
 
-if (process.env.PROD) {//en production
+if (isProd) {
   dataSourceOptions = {
     ...dataSourceOptions,
-    entities: ['dist/src/modules/**/entities/*.entity.js'],
-    migrations: ['db/migrations/*.js'],
+    entities: ['dist/src/module/**/entities/*.entity.js'],
+    migrations: ['dist/db/migrations/*.js'],
+    synchronize: false,
   };
-} else {//dans un autre env: ex: dev
+} else {
   dataSourceOptions = {
     ...dataSourceOptions,
     entities,
-    synchronize: true,
+    migrations: ['db/migrations/*.ts'],
+    synchronize: process.env.DB_SYNCHRONIZE === 'true',
   };
 }
 
