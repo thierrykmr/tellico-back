@@ -1,6 +1,13 @@
-import { Injectable, NotFoundException, BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Logger,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { CartEntity, CartStatus } from '../entities/cart.entity';
 import { UserEntity } from '../../user/entities/user.entity';
 import { CartItemEntity } from '../../cart_item/entities/cart_item.entity';
@@ -11,7 +18,10 @@ import { InvoiceEntity } from '../../invoice/entities/invoice.entity';
 
 @Injectable()
 export class CartService {
+  private readonly logger = new Logger(CartService.name);
+
   constructor(
+    private readonly dataSource: DataSource,
     @InjectRepository(CartEntity)
     private readonly cartRepository: Repository<CartEntity>,
     @InjectRepository(UserEntity)
@@ -153,107 +163,102 @@ export class CartService {
   }*/
 
   async orderCart(id: number, userId: number): Promise<CartEntity> {
-    const cart = await this.findOne(id);
-    
-    // Vérifier que l'utilisateur est le propriétaire du panier
-    if (cart.userId !== userId) {
-      throw new ForbiddenException('Vous ne pouvez commander que vos propres paniers');
-    }
-    
-    if (cart.status !== CartStatus.OPEN) {
-      throw new BadRequestException('Seuls les paniers ouverts peuvent être commandés');
-    }
+    return this.dataSource.transaction(async (manager) => {
+      const cart = await manager.findOne(CartEntity, {
+        where: { id },
+        relations: ['items', 'items.product'],
+      });
 
-    if (!cart.items || cart.items.length === 0) {
-      throw new BadRequestException('Impossible de commander un panier vide');
-    }
-
-    // Vérifier la disponibilité des stocks pour tous les produits
-    for (const item of cart.items) {
-      if (item.product.quantity < item.quantity) {
-        throw new BadRequestException(
-          `Stock insuffisant pour le produit: ${item.product.title}`,
-        );
+      if (!cart) {
+        throw new NotFoundException(`Panier avec l'ID ${id} non trouvé`);
       }
-    }
 
+      if (cart.userId !== userId) {
+        throw new ForbiddenException('Vous ne pouvez commander que vos propres paniers');
+      }
 
-    // Mettre à jour les stocks des produits
-    for (const item of cart.items) {
-      const newQuantity = item.product.quantity - item.quantity;
-       await this.productRepository.update(item.productId, { quantity: newQuantity });
-    }
+      if (cart.status !== CartStatus.OPEN) {
+        throw new BadRequestException('Seuls les paniers ouverts peuvent être commandés');
+      }
 
-    cart.status = CartStatus.ORDERED;
-    cart.updatedAt = new Date();
-    return this.cartRepository.save(cart);
-  }
+      if (!cart.items || cart.items.length === 0) {
+        throw new BadRequestException('Impossible de commander un panier vide');
+      }
 
-  private async createPaidInvoiceFromCart(cartId: number, paymentData: {
-    paymentMethod: string;
-    paymentReference?: string;
-    notes?: string;
-  }): Promise<InvoiceEntity> {
-    const cart = await this.findOne(cartId);
+      // Atomically decrement product stock inside the ACID transaction to prevent overselling
+      for (const item of cart.items) {
+        const updateResult = await manager
+          .createQueryBuilder()
+          .update(ProductEntity)
+          .set({ quantity: () => `quantity - ${item.quantity}` })
+          .where('id = :productId AND quantity >= :requiredQty', {
+            productId: item.productId,
+            requiredQty: item.quantity,
+          })
+          .execute();
 
-    // Calculer les statistiques
-    const totalItems = cart.items.reduce((sum, item) => sum + item.quantity, 0);
-    const uniqueProducts = cart.items.length;
+        if (!updateResult.affected) {
+          throw new BadRequestException(
+            `Stock insuffisant pour le produit: ${item.product?.title ?? item.productId}`,
+          );
+        }
+      }
 
-    // Créer la facture avec statut PAID
-    const invoice = this.invoiceRepository.create({
-      cartId: cart.id,
-      userId: cart.userId,
-      totalPrice: cart.totalPrice,
-      totalItems,
-      uniqueProducts,
-      paymentMethod: paymentData.paymentMethod,
-      paymentReference: paymentData.paymentReference,
-      notes: paymentData.notes,
-      status: 'PAID' as any,
-      paidAt: new Date(),
+      cart.status = CartStatus.ORDERED;
+      cart.updatedAt = new Date();
+      return manager.save(CartEntity, cart);
     });
-
-    return this.invoiceRepository.save(invoice);
   }
 
-  private async decrementProductStocks(cartId: number): Promise<void> {
-    const cart = await this.findOne(cartId);
-
-    for (const item of cart.items) {
-      // Utiliser une requête UPDATE directe pour éviter les problèmes de concurrence
-      await this.cartRepository.manager.query(
-        'UPDATE products SET quantity = quantity - ? WHERE id = ?',
-        [item.quantity, item.productId]
-      );
-    }
-  }
-
-  async processPayment(id: number, paymentData: {
-    paymentMethod: string;
-    paymentReference?: string;
-    notes?: string;
-  }): Promise<{
+  async processPayment(
+    id: number,
+    paymentData: {
+      paymentMethod: string;
+      paymentReference?: string;
+      notes?: string;
+    },
+  ): Promise<{
     cart: CartEntity;
     invoice: InvoiceEntity;
   }> {
-    const cart = await this.findOne(id);
+    return this.dataSource.transaction(async (manager) => {
+      const cart = await manager.findOne(CartEntity, {
+        where: { id },
+        relations: ['user', 'items', 'items.product', 'invoice'],
+      });
 
-    if (cart.status !== CartStatus.ORDERED) {
-      throw new BadRequestException('Seuls les paniers commandés peuvent être payés');
-    }
+      if (!cart) {
+        throw new NotFoundException(`Panier avec l'ID ${id} non trouvé`);
+      }
 
-    if (cart.invoice) {
-      throw new ConflictException('Ce panier a déjà une facture associée');
-    }
+      if (cart.status !== CartStatus.ORDERED) {
+        throw new BadRequestException('Seuls les paniers commandés peuvent être payés');
+      }
 
-    // Créer la facture avec statut PAID directement
-    const invoice = await this.createPaidInvoiceFromCart(cart.id, paymentData);
+      if (cart.invoice) {
+        throw new ConflictException('Ce panier a déjà une facture associée');
+      }
 
-    // Décrémenter les stocks des produits
-    await this.decrementProductStocks(cart.id);
+      const totalItems = cart.items.reduce((sum, item) => sum + item.quantity, 0);
+      const uniqueProducts = cart.items.length;
 
-    return { cart, invoice };
+      // Stock was already atomically reserved/decremented during orderCart; only issue the paid invoice here
+      const invoice = manager.create(InvoiceEntity, {
+        cartId: cart.id,
+        userId: cart.userId,
+        totalPrice: cart.totalPrice,
+        totalItems,
+        uniqueProducts,
+        paymentMethod: paymentData.paymentMethod,
+        paymentReference: paymentData.paymentReference,
+        notes: paymentData.notes,
+        status: 'PAID' as any,
+        paidAt: new Date(),
+      });
+
+      const savedInvoice = await manager.save(InvoiceEntity, invoice);
+      return { cart, invoice: savedInvoice };
+    });
   }
 
 
@@ -387,7 +392,7 @@ export class CartService {
 
     // Supprimer tous les items du panier
     const deleteResult = await this.cartItemRepository.delete({ cart: { id } });
-    console.log(`${deleteResult.affected} items supprimés du panier ID ${id}`);
+    this.logger.log(`${deleteResult.affected ?? 0} items supprimés du panier ID ${id}`);
 
     // Recharger le panier pour obtenir l'état mis à jour
     const updatedCart = await this.findOne(id);

@@ -18,7 +18,7 @@ import { ProductService } from '../service/product.service';
 import { CreateProductDto } from '../dto/create-product.dto';
 import { UpdateProductDto } from '../dto/update-product.dto';
 import { ProductEntity } from '../entities/product.entity';
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { AccessTokenGuard } from 'src/module/auth/guards/accessToken.guard';
 import { AuthenticatedUserDto } from 'src/module/user/dto/authenticated-user.dto';
 
@@ -60,21 +60,21 @@ export class ProductController {
     @Get('search-my-products')
     async searchMyProducts(@Query('q') searchTerm: string, @Query('myProducts') myProducts: string, @Request() req: { user: AuthenticatedUserDto }): Promise<ProductEntity[]> {
         if (!searchTerm) {
-            throw new Error('Le terme de recherche est requis');
+            throw new BadRequestException('Le terme de recherche est requis');
         }
-        
+
         const userId = myProducts === 'true' ? req.user.sub : undefined;
         return await this.productService.search(searchTerm, userId);
     }
 
-    //Rechercher mes produits
+    //Rechercher des produits
     @Get('search')
     async search(@Query('q') searchTerm: string, @Query('myProducts') myProducts: string, @Request() req: { user: AuthenticatedUserDto }): Promise<ProductEntity[]> {
         if (!searchTerm) {
-            throw new Error('Le terme de recherche est requis');
+            throw new BadRequestException('Le terme de recherche est requis');
         }
-        
-        const userId = myProducts === 'false' ? req.user.sub : undefined;
+
+        const userId = myProducts === 'true' ? req.user.sub : undefined;
         return await this.productService.search(searchTerm, userId);
     }
 
