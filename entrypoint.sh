@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/sh
 set -e
 
 echo "Démarrage de l'application Tellico de Thierry Val..."

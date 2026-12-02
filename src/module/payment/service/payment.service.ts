@@ -14,7 +14,7 @@ import { DataSource, Repository } from 'typeorm';
 import { OutboxService } from '../../../messaging/outbox.service';
 import { MetricsService } from '../../../observability/metrics.service';
 import { CartEntity, CartStatus } from '../../cart/entities/cart.entity';
-import { InvoiceEntity } from '../../invoice/entities/invoice.entity';
+import { InvoiceEntity, InvoiceStatus } from '../../invoice/entities/invoice.entity';
 import { UserRole } from '../../user/entities/user.entity';
 import { AuthenticatedUserDto } from '../../user/dto/authenticated-user.dto';
 import { CreatePaymentDto } from '../dto/create-payment.dto';
@@ -115,8 +115,8 @@ export class PaymentService {
           uniqueProducts: (cart.items ?? []).length,
           paymentMethod: dto.paymentMethod,
           paymentReference: chargeResult.providerReference ?? undefined,
-          notes: dto.notes,
-          status: 'PAID' as any,
+          notes: dto.notes ?? '',
+          status: InvoiceStatus.PAID,
           paidAt: paidAt ?? new Date(),
         });
         const savedInvoice = await manager.save(InvoiceEntity, invoice);

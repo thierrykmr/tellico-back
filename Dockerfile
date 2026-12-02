@@ -7,7 +7,7 @@ COPY package.json package-lock.json ./
 FROM base AS development
 RUN npm ci
 COPY . .
-RUN chmod +x entrypoint.sh
+RUN sed -i 's/\r$//' entrypoint.sh && chmod +x entrypoint.sh
 ENTRYPOINT ["./entrypoint.sh"]
 CMD ["npm", "run", "start:dev"]
 
@@ -25,7 +25,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=builder /code/dist ./dist
 COPY wait-for-db.js entrypoint.sh ./
-RUN chmod +x entrypoint.sh && chown -R node:node /code
+RUN sed -i 's/\r$//' entrypoint.sh && chmod +x entrypoint.sh && chown -R node:node /code
 USER node
 EXPOSE 3009
 ENTRYPOINT ["./entrypoint.sh"]

@@ -46,8 +46,8 @@ export class InvoiceEntity extends BaseEntity {
   @Column({ type: 'varchar', nullable: true })
   paymentReference?: string; // Référence du paiement
 
-  @Column()
-  notes?: string; 
+  @Column({ type: 'text', nullable: true })
+  notes?: string;
 
   @ManyToOne(() => UserEntity, (user) => user.invoices)
   @JoinColumn({ name: 'user_id' })
