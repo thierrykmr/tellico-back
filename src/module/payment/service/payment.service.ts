@@ -6,10 +6,12 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
+import { MetricsService } from '../../../observability/metrics.service';
 import { CartEntity, CartStatus } from '../../cart/entities/cart.entity';
 import { InvoiceEntity } from '../../invoice/entities/invoice.entity';
 import { UserRole } from '../../user/entities/user.entity';
@@ -32,6 +34,8 @@ export class PaymentService {
     @Inject(PAYMENT_GATEWAY)
     private readonly paymentGateway: PaymentGateway,
     private readonly eventEmitter: EventEmitter2,
+    @Optional()
+    private readonly metricsService?: MetricsService,
   ) {}
 
   async processPayment(
@@ -136,6 +140,7 @@ export class PaymentService {
     });
 
     // Emit domain event aligned with tellico-contracts/schemas/payment.completed.v1.schema.json
+    this.metricsService?.incrementPaymentsProcessed(savedPayment.status);
     this.eventEmitter.emit('payment.completed.v1', {
       paymentId: String(savedPayment.id),
       idempotencyKey: savedPayment.idempotencyKey,

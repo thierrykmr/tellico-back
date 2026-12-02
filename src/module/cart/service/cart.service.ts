@@ -5,9 +5,11 @@ import {
   ConflictException,
   ForbiddenException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
+import { MetricsService } from '../../../observability/metrics.service';
 import { CartEntity, CartStatus } from '../entities/cart.entity';
 import { UserEntity } from '../../user/entities/user.entity';
 import { CartItemEntity } from '../../cart_item/entities/cart_item.entity';
@@ -32,6 +34,8 @@ export class CartService {
     private readonly productRepository: Repository<ProductEntity>,
     @InjectRepository(InvoiceEntity)
     private readonly invoiceRepository: Repository<InvoiceEntity>,
+    @Optional()
+    private readonly metricsService?: MetricsService,
   ) {}
 
   async create(createCartDto: CreateCartDto): Promise<CartEntity> {
@@ -206,7 +210,9 @@ export class CartService {
 
       cart.status = CartStatus.ORDERED;
       cart.updatedAt = new Date();
-      return manager.save(CartEntity, cart);
+      const savedCart = await manager.save(CartEntity, cart);
+      this.metricsService?.incrementOrdersPlaced();
+      return savedCart;
     });
   }
 

@@ -1,7 +1,9 @@
+import { startTelemetry } from './observability/telemetry';
+startTelemetry();
+
 import { NestFactory, Reflector } from '@nestjs/core';
 import {
   ClassSerializerInterceptor,
-  Logger,
   ValidationPipe,
 } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
@@ -9,11 +11,15 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { useContainer } from 'class-validator';
 import * as cookieParser from 'cookie-parser';
 import helmet from 'helmet';
+import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
-  const logger = new Logger('Bootstrap');
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bufferLogs: true,
+  });
+  const logger = app.get(Logger);
+  app.useLogger(logger);
 
   // HTTP security headers and explicit CORS policy
   app.use(helmet());
@@ -58,6 +64,6 @@ async function bootstrap() {
 
   const port = Number(process.env.PORT ?? 3009);
   await app.listen(port);
-  logger.log(`Tellicoo Core API listening on port ${port}`);
+  logger.log(`Tellicoo Core API listening on port ${port}`, 'Bootstrap');
 }
 bootstrap();

@@ -4,8 +4,11 @@ import { APP_FILTER, APP_GUARD, RouterModule } from '@nestjs/core';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { trace } from '@opentelemetry/api';
+import { LoggerModule } from 'nestjs-pino';
 import { dataSourceOptions } from './common/datasource';
 import { DuplicateEntryException } from './common/http-filters';
+import { ObservabilityModule } from './observability/observability.module';
 import { AuthModule } from './module/auth/auth.module';
 import { CartModule } from './module/cart/cart.module';
 import { CartItemModule } from './module/cart_item/cart-item.module';
@@ -21,6 +24,38 @@ export const API_PREFIX = 'api/v1';
     ConfigModule.forRoot({
       isGlobal: true,
     }),
+    LoggerModule.forRoot({
+      pinoHttp: {
+        level: process.env.LOG_LEVEL || 'info',
+        redact: {
+          paths: [
+            'req.headers.authorization',
+            'req.headers.cookie',
+            '*.password',
+            '*.refreshToken',
+          ],
+          censor: '[REDACTED]',
+        },
+        customProps: () => {
+          const activeSpan = trace.getActiveSpan();
+          const spanContext = activeSpan?.spanContext();
+          return spanContext
+            ? {
+                trace_id: spanContext.traceId,
+                span_id: spanContext.spanId,
+              }
+            : {};
+        },
+        transport:
+          process.env.NODE_ENV !== 'production'
+            ? {
+                target: 'pino-pretty',
+                options: { singleLine: true },
+              }
+            : undefined,
+      },
+    }),
+    ObservabilityModule,
     ThrottlerModule.forRoot([
       {
         ttl: 60_000,
