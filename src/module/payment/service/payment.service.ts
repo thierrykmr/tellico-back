@@ -11,6 +11,7 @@ import {
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
+import { OutboxService } from '../../../messaging/outbox.service';
 import { MetricsService } from '../../../observability/metrics.service';
 import { CartEntity, CartStatus } from '../../cart/entities/cart.entity';
 import { InvoiceEntity } from '../../invoice/entities/invoice.entity';
@@ -36,6 +37,8 @@ export class PaymentService {
     private readonly eventEmitter: EventEmitter2,
     @Optional()
     private readonly metricsService?: MetricsService,
+    @Optional()
+    private readonly outboxService?: OutboxService,
   ) {}
 
   async processPayment(
@@ -136,7 +139,31 @@ export class PaymentService {
         paidAt,
       });
 
-      return manager.save(PaymentEntity, payment);
+      const persisted = await manager.save(PaymentEntity, payment);
+
+      // Atomically enqueue payment.completed.v1 inside the same ACID transaction
+      if (this.outboxService) {
+        await this.outboxService.enqueue(manager, {
+          topic: 'tellico.payments.v1',
+          eventType: 'payment.completed',
+          schemaVersion: 'v1',
+          aggregateId: String(persisted.id),
+          payload: {
+            paymentId: String(persisted.id),
+            idempotencyKey: persisted.idempotencyKey,
+            cartId: persisted.cartId,
+            invoiceId: persisted.invoiceId,
+            userId: persisted.userId,
+            amountCents: persisted.amountCents,
+            currency: persisted.currency,
+            paymentMethod: persisted.paymentMethod,
+            status: persisted.status,
+            paidAt: (persisted.paidAt ?? new Date()).toISOString(),
+          },
+        });
+      }
+
+      return persisted;
     });
 
     // Emit domain event aligned with tellico-contracts/schemas/payment.completed.v1.schema.json

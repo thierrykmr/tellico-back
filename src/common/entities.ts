@@ -8,6 +8,7 @@ import { ComplaintEntity } from "src/module/complaint/entities/complaint.entity"
 import { SupportRequestEntity } from "src/module/supportRequest/entities/supportRequest.entity";
 import { InvoiceEntity } from "src/module/invoice/entities/invoice.entity";
 import { PaymentEntity } from "src/module/payment/entities/payment.entity";
+import { OutboxEventEntity } from "src/messaging/entities/outbox-event.entity";
 
 export const entities = [
   UserEntity,
@@ -20,4 +21,5 @@ export const entities = [
   SupportRequestEntity,
   InvoiceEntity,
   PaymentEntity,
+  OutboxEventEntity,
 ];

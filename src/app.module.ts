@@ -9,6 +9,7 @@ import { LoggerModule } from 'nestjs-pino';
 import { dataSourceOptions } from './common/datasource';
 import { DuplicateEntryException } from './common/http-filters';
 import { ObservabilityModule } from './observability/observability.module';
+import { MessagingModule } from './messaging/messaging.module';
 import { AuthModule } from './module/auth/auth.module';
 import { CartModule } from './module/cart/cart.module';
 import { CartItemModule } from './module/cart_item/cart-item.module';
@@ -56,6 +57,7 @@ export const API_PREFIX = 'api/v1';
       },
     }),
     ObservabilityModule,
+    MessagingModule,
     ThrottlerModule.forRoot([
       {
         ttl: 60_000,

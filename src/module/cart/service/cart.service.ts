@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
+import { OutboxService } from '../../../messaging/outbox.service';
 import { MetricsService } from '../../../observability/metrics.service';
 import { CartEntity, CartStatus } from '../entities/cart.entity';
 import { UserEntity } from '../../user/entities/user.entity';
@@ -36,6 +37,8 @@ export class CartService {
     private readonly invoiceRepository: Repository<InvoiceEntity>,
     @Optional()
     private readonly metricsService?: MetricsService,
+    @Optional()
+    private readonly outboxService?: OutboxService,
   ) {}
 
   async create(createCartDto: CreateCartDto): Promise<CartEntity> {
@@ -211,6 +214,34 @@ export class CartService {
       cart.status = CartStatus.ORDERED;
       cart.updatedAt = new Date();
       const savedCart = await manager.save(CartEntity, cart);
+
+      // Atomically enqueue contract-compliant domain events in the same ACID transaction
+      if (this.outboxService) {
+        const orderedAt = savedCart.updatedAt.toISOString();
+        await this.outboxService.enqueue(manager, {
+          topic: 'tellico.orders.v1',
+          eventType: 'order.placed',
+          schemaVersion: 'v1',
+          aggregateId: String(savedCart.id),
+          payload: {
+            cartId: savedCart.id,
+            userId: savedCart.userId,
+            totalAmountCents: Math.round(
+              parseFloat(savedCart.totalPrice || '0') * 100,
+            ),
+            currency: 'EUR',
+            orderedAt,
+            items: cart.items.map((item) => ({
+              productId: String(item.productId),
+              quantity: item.quantity,
+              unitPriceCents: Math.round(
+                parseFloat(item.unitPrice || '0') * 100,
+              ),
+            })),
+          },
+        });
+      }
+
       this.metricsService?.incrementOrdersPlaced();
       return savedCart;
     });
