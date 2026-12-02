@@ -11,6 +11,7 @@ import { CartModule } from './module/cart/cart.module';
 import { CartItemModule } from './module/cart_item/cart-item.module';
 import { ProductModule } from './module/product/product.module';
 import { ProductImageModule } from './module/productImage/product-image.module';
+import { PaymentModule } from './module/payment/payment.module';
 import { UserModule } from './module/user/user.module';
 
 export const API_PREFIX = 'api/v1';
@@ -55,6 +56,10 @@ export const API_PREFIX = 'api/v1';
             path: 'carts',
             module: CartModule,
           },
+          {
+            path: 'payments',
+            module: PaymentModule,
+          },
         ],
       },
     ]),
@@ -64,6 +69,7 @@ export const API_PREFIX = 'api/v1';
     ProductImageModule,
     CartItemModule,
     CartModule,
+    PaymentModule,
     EventEmitterModule.forRoot(),
   ],
   providers: [
